@@ -752,6 +752,11 @@ All notable changes to SkillEvaluator are documented in this file.
   `tier3 migrate-dataset` and `tier3 accept-traces` failed with
   `Unexpected UTF-8 BOM` for a JSON or JSONL file saved that way. YAML
   datasets already loaded.
+- Tier 3 bundle evaluation reads a JSON or JSONL eval dataset that starts
+  with a UTF-8 byte order mark, as skill evaluation does. `tier3
+  evaluate-plugin` and `validate` on a bundle stopped with `invalid
+  evaluation dataset` and `Unexpected UTF-8 BOM` when the bundle's or a
+  member skill's dataset was saved that way. YAML datasets already loaded.
 - `tier3 evaluate PATH` now applies the dataset checks of `skillevaluator
   tier3 PATH` before it generates any task, and stops with the error instead
   of running the dataset. It checks a private snapshot before any prompt. On

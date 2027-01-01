@@ -117,6 +117,26 @@ def test_combined_cases_keep_member_fixture_scope_and_input_paths(tmp_path: Path
     ) == [[], ["b.txt"], ["c.txt"], ["data/report.csv"]]
 
 
+@pytest.mark.parametrize(
+    ("name", "text"),
+    [("evals.json", '[{"id": "one", "prompt": "task"}]'), ("evals.jsonl", '{"id": "one", "prompt": "task"}\n')],
+)
+def test_dataset_that_starts_with_a_byte_order_mark_is_read(tmp_path: Path, name: str, text: str) -> None:
+    root = _tree(
+        tmp_path / "plugin",
+        {
+            ".claude-plugin/plugin.json": {"name": "demo"},
+            "skills/a/SKILL.md": _skill("a"),
+            f"skills/a/evals/{name}": "\ufeff" + text,
+        },
+    )
+    source = _tree(tmp_path / "data", {name: "\ufeff" + text})
+    for evals_source, case_id in ((None, "a-one"), (source, "one")):
+        wrapper = stage_wrapper_skill(_package(root), tmp_path / case_id, evals_source=evals_source)
+        [entry] = json.loads((wrapper.path / "evals/evals.json").read_text())
+        assert (entry["id"], entry["prompt"]) == (case_id, "task")
+
+
 def test_explicit_dataset_preserves_non_files_fixture_paths(tmp_path: Path) -> None:
     root = _tree(
         tmp_path / "plugin", {".claude-plugin/plugin.json": {"name": "demo"}, "skills/a/SKILL.md": _skill("a")}

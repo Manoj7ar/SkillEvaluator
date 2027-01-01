@@ -902,7 +902,8 @@ def _read_dataset(path: Path) -> list[dict[str, Any]]:
     from skillevaluator.tier3.dataset_utils import normalize_dataset_entries, split_jsonl_records
     from skillevaluator.utils.structured_data import StructuredDataError, load_bounded_json, load_bounded_yaml
 
-    text = _read_regular(path).decode("utf-8", errors="strict")
+    # utf-8-sig drops the byte order mark that Windows editors write first; json.loads rejects it.
+    text = _read_regular(path).decode("utf-8-sig", errors="strict")
     suffix = path.suffix.casefold()
     try:
         if suffix == ".jsonl":
