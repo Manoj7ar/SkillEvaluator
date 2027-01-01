@@ -167,6 +167,13 @@ All notable changes to SkillEvaluator are documented in this file.
 
 ### Fixed
 
+- The api-caller reference skill's `parse_openapi.py` lists a parameter given
+  as a reference into the same spec, such as
+  `{"$ref": "#/components/parameters/Limit"}`, with its name, location, type
+  and description. It was listed with a `null` name, and one reference among
+  an operation's parameters also hid the parameters of its path. A reference
+  to another file is still listed without a name.
+
 - Tier 3 tool efficiency counts web searches, page fetches and Codex
   `view_image` calls as work. `WebSearch`, `WebFetch` and Codex
   `web_search_call` and `web_search` were counted as wasted, so a skill that

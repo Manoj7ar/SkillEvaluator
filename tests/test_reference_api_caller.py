@@ -485,17 +485,13 @@ def test_request_bodies_with_boolean_schemas_or_null_descriptions_preserve_opera
 @pytest.mark.parametrize(
     ("path_parameters", "operation_parameters"),
     [
-        (
-            [{"name": "id", "in": "path"}],
-            [{"$ref": "#/components/parameters/Limit"}, {"$ref": "#/components/parameters/Filter"}],
-        ),
         ([{"$ref": "#/components/parameters/ItemId"}], [{"name": "limit", "in": "query"}]),
         ([{"in": "path"}], [{"name": "limit", "in": "query"}]),
         (True, [{"name": "limit", "in": "query"}]),
         ([], [{"name": "limit", "in": "query"}]),
         ([], []),
     ],
-    ids=["operation-references", "path-reference", "missing-identity", "non-list-path-container", "operation-only", "empty"],
+    ids=["path-reference", "missing-identity", "non-list-path-container", "operation-only", "empty"],
 )
 def test_non_inline_parameter_lists_keep_operation_output(
     path_parameters: list[dict] | bool, operation_parameters: list[dict]
@@ -514,6 +510,50 @@ def test_non_inline_parameter_lists_keep_operation_output(
 
     assert parameters == parser.parse_parameters(operation_parameters)
     assert len(parameters) == len(operation_parameters)
+
+
+def test_referenced_parameters_are_listed_and_inherited() -> None:
+    parser = _load_script("parse_openapi")
+    spec = {
+        "openapi": "3.0.3",
+        "components": {
+            "parameters": {
+                "ItemId": {"name": "id", "in": "path", "required": True, "schema": {"type": "integer"}},
+                "Limit": {"name": "limit", "in": "query", "description": "Page size", "schema": {"type": "integer"}},
+                "a/b c": {"$ref": "#/components/parameters/Limit"},
+                "Loop": {"$ref": "#/components/parameters/Loop"},
+            },
+        },
+        "paths": {
+            "/items/{id}": {
+                "parameters": [
+                    {"$ref": "#/components/parameters/ItemId"},
+                    {"name": "limit", "in": "query", "schema": {"type": "string"}},
+                    {"$ref": "#/components/parameters/Loop"},
+                ],
+                "get": {
+                    "parameters": [
+                        {"$ref": "#/components/parameters/a~1b%20c"},
+                        {"$ref": "common.json#/parameters/Trace"},
+                        {"$ref": "#/components/parameters/Missing"},
+                    ],
+                },
+                "delete": {"parameters": [{"$ref": "#/components/parameters/Limit"}]},
+            },
+            "/items": {"get": {"parameters": [{"$ref": "#/components/parameters/Limit"}]}},
+        },
+    }
+    original_spec = deepcopy(spec)
+    item_id = {"name": "id", "in": "path", "required": True, "type": "integer", "description": ""}
+    limit = {"name": "limit", "in": "query", "required": False, "type": "integer", "description": "Page size"}
+    unresolved = {"name": None, "in": None, "required": False, "type": "string", "description": ""}
+
+    get, delete, listing = parser.parse_spec(spec)["operations"]
+
+    assert get["parameters"] == [item_id, limit, unresolved, unresolved]
+    assert delete["parameters"] == [item_id, limit]
+    assert listing["parameters"] == [limit]
+    assert spec == original_spec
 
 
 @pytest.mark.parametrize(

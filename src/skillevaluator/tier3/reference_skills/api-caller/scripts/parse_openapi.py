@@ -11,6 +11,7 @@ import json
 import sys
 import urllib.error
 import urllib.request
+from urllib.parse import unquote
 
 from url_safety import join_url_path, resolve_openapi_server_url, validate_http_url
 
@@ -25,6 +26,35 @@ def fetch_spec(url: str) -> tuple[dict, str]:
             return json.loads(content), getattr(response, "url", None) or url
     except Exception as e:
         return {"error": f"Failed to fetch spec: {e!s}"}, url
+
+
+def _resolve_parameter(spec: dict, parameter: dict) -> dict:
+    """Follow a reference into the same document, such as ``#/components/parameters/Limit``.
+
+    A reference to another document, or one that does not lead to an object, is returned as it is.
+    """
+    for _ in range(8):  # a reference can point at another one; stop on a loop
+        ref = parameter.get("$ref")
+        if not isinstance(ref, str) or not ref.startswith("#/"):
+            break
+        target = spec
+        for token in unquote(ref[2:]).split("/"):
+            target = target.get(token.replace("~1", "/").replace("~0", "~")) if isinstance(target, dict) else None
+        if not isinstance(target, dict):
+            break
+        parameter = target
+    return parameter
+
+
+def _resolved_parameters(spec: dict, container: object) -> list[dict]:
+    if not isinstance(container, list):
+        return []
+    return [_resolve_parameter(spec, parameter) for parameter in container if isinstance(parameter, dict)]
+
+
+def _identity(parameter: dict) -> tuple[str, str] | None:
+    name, location = parameter.get("name"), parameter.get("in")
+    return (name, location) if isinstance(name, str) and isinstance(location, str) else None
 
 
 def parse_parameters(params: list) -> list:
@@ -119,25 +149,18 @@ def parse_spec(spec: dict, filter_path: str | None = None, spec_url: str | None 
 
         for method, details in methods.items():
             if method in ["get", "post", "put", "delete", "patch"] and isinstance(details, dict):
-                parameters = details.get("parameters")
-                if isinstance(parameters, list):
-                    parameters = [parameter for parameter in parameters if isinstance(parameter, dict)]
-                else:
-                    parameters = []
-                path_parameters = methods.get("parameters", [])
-                if (
-                    isinstance(path_parameters, list)
-                    and path_parameters
-                    and all(
-                        isinstance(parameter, dict)
-                        and "$ref" not in parameter
-                        and isinstance(parameter.get("name"), str)
-                        and isinstance(parameter.get("in"), str)
-                        for parameter in [*path_parameters, *parameters]
-                    )
-                ):
-                    merged = {(parameter["name"], parameter["in"]): parameter for parameter in path_parameters}
-                    merged.update({(parameter["name"], parameter["in"]): parameter for parameter in parameters})
+                parameters = _resolved_parameters(spec, details.get("parameters"))
+                # Path Item parameters apply to every operation; an operation parameter with the
+                # same name and location replaces one. An entry without both, such as a reference
+                # that cannot be followed, is not inherited and replaces nothing.
+                merged = {
+                    identity: parameter
+                    for parameter in _resolved_parameters(spec, methods.get("parameters"))
+                    if (identity := _identity(parameter))
+                }
+                if merged:
+                    for index, parameter in enumerate(parameters):
+                        merged[_identity(parameter) or index] = parameter
                     parameters = list(merged.values())
 
                 op = {
